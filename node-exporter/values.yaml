@@ -1,0 +1,10 @@
+image:
+  repository: prom/node-exporter
+  tag: v1.8.2
+  pullPolicy: IfNotPresent
+
+service:
+  name: pathnex-node-exporter
+  port: 9100
+
+resources: {}

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pathnex-node-exporter
+description: Node Exporter deployed on every Kubernetes node
+type: application
+version: 0.1.0
+appVersion: "1.8.2"
