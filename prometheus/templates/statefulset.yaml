@@ -15,6 +15,8 @@ spec:
       labels:
         app: pathnex-prometheus
     spec:
+      securityContext:
+        fsGroup: 65534
       containers:
         - name: prometheus
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
