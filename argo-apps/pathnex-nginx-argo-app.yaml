@@ -6,7 +6,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: 'https://github.com/pathnex/pathnex-argocd_lab.git'
+    repoURL: 'https://github.com/mbarun24/pathnex-argocd_lab.git'
     targetRevision: main
     path: nginx
     helm:
@@ -14,7 +14,7 @@ spec:
         - values.yaml
   destination:
     server: 'https://kubernetes.default.svc'
-    namespace: pathnex-nginx
+    namespace: practice-nginx
   syncPolicy:
     automated:
       prune: true
