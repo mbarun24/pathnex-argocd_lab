@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pathnex-prometheus
+description: Prometheus deployed as a persistent StatefulSet
+type: application
+version: 0.1.0
+appVersion: "2.53.0"
