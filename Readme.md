@@ -77,14 +77,23 @@ admin
 kubectl get secret argocd-initial-admin-secret -n argocd -o jsonpath="{.data.password}" | base64 -d
 
 ⏳ Step 6:
-# Argo CD will handle Helm automatically, To install both Apps
+# Argo CD will handle Helm for Nginx, Grafana, Prometheus, and Node Exporter.
 
-# Create namespaces manually for Nginx and Grafana app
-kubectl create namespace pathnex
-kubectl create namespace monitoring
+# Create the destination namespaces used by the Argo CD Applications
+kubectl create namespace practice-nginx
+kubectl create namespace practice-monitoring
 
-# Make sure to present in "ArgoCd_lab" folder
+# From the repository root, apply all Argo CD Application manifests
 kubectl apply -f argo-apps/      
+
+# Prometheus runs as a StatefulSet with persistent storage. Node Exporter runs
+# as a DaemonSet on the cluster nodes, and Prometheus scrapes its metrics.
+# Prometheus and Grafana are in practice-monitoring; Node Exporter is internal
+# to the cluster and is exposed through a ClusterIP service.
+
+# Check application sync and workload status
+kubectl get applications -n argocd
+kubectl get pods,svc,statefulsets,daemonsets -n practice-monitoring
 
 # Sample of the output, These EXTERNAL-IP will be used to login to argocd, grafana and nginx. (Your values will be different)
 
@@ -98,7 +107,7 @@ pathnex        pathnex-nginx-service                     LoadBalancer   172.20.1
 #  Only If Needed, Run below command to force sync the ArgoCD after making a change.
 kunectl patch application pathnex-nginx -n argocd   --type merge   -p '{"operation":{"sync":{}}}'
 
-# After completion, To delete the namespace and its resources 
-kubectl delete namespace monitoring pathnex argocd
+# After completion, delete the namespaces and their resources
+kubectl delete namespace practice-monitoring practice-nginx argocd
 
 # Note: Don't forget to delete the EKS cluster and bastion host after the lab.
