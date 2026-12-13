@@ -1,113 +1,115 @@
-# NOTE: Ensure that your EKS cluster is up and running before proceeding (Bastion host as well)
+# Pathnex Kubernetes lab
 
-🔧 1. Install kubectl in Bastion host
-# official binary – recommended
-curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+This repository deploys Nginx, Grafana, Prometheus, and Node Exporter to an Amazon EKS cluster using Argo CD and local Helm charts.
 
-# Make it executable:
-chmod +x kubectl
+## Components
 
-# Move it to PATH:
-sudo mv kubectl /usr/local/bin/
+| Application | Namespace | Kubernetes workload | Service |
+|---|---|---|---|
+| Nginx | `practice-nginx` | Deployment | NodePort |
+| Grafana | `practice-monitoring` | Deployment with persistent storage | NodePort |
+| Prometheus | `practice-monitoring` | StatefulSet with persistent storage | ClusterIP |
+| Node Exporter | `practice-monitoring` | DaemonSet | ClusterIP |
 
-# Verify:
-kubectl version --client
+Prometheus discovers Node Exporter pods in `practice-monitoring` and scrapes their `metrics` port. The charts request `gp2` persistent volumes for Grafana and Prometheus.
 
-🔧 2. Install Git
-sudo yum install git -y
+## Prerequisites
 
-🔧 3. Install kubectx (and kubens)
-git clone https://github.com/ahmetb/kubectx.git ~/.kubectx
+- An EKS cluster and a machine with network access to its Kubernetes API
+- AWS CLI credentials with permission to access the cluster
+- `kubectl`, Helm 3, and Git installed
 
-# Add to PATH:
-sudo ln -s ~/.kubectx/kubectx /usr/local/bin/kubectx
-sudo ln -s ~/.kubectx/kubens /usr/local/bin/kubens
+For an EC2 bastion on Amazon Linux, install the tools using the official [kubectl installation guide](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/), [AWS CLI installation guide](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), and [Helm installation guide](https://helm.sh/docs/intro/install/). `kubectx` and `kubens` are optional.
 
-# Verify:
-kubectx (It will not show anything as it is not conected to eks yet)
-kubens  (It will not show anything as it is not conected to eks yet)
+Configure AWS credentials and select the cluster:
 
-
-🧪 4. Configure Access (Important)
-Create an "Access key" for your user in AWS
-Go to IAM -> Users -> SELECT_YOUR_USER  -> Security credentials -> Access keys -> Create access key
-
-# Now in Ec2, configure: AWS Account setup
-Aws configure
-
-# Provide:
-AWS Access Key ID
-AWS Secret Access Key
-Region
-
-# Add EKS cluster to Kubectx
+```sh
+aws configure
 aws eks update-kubeconfig --region <region> --name <cluster-name>
+kubectl get nodes
+```
 
-# Install Helm (official script)
-curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+## Install Argo CD
 
-✅ Expose Argo CD with LoadBalancer
+Create the Argo CD namespace and install Argo CD:
 
-🚀 Step 1: Create the namespace manually
+```sh
 kubectl create namespace argocd
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+```
 
-🚀 Step 2: Install Argo CD (you already did / will do)
-kubectl create -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+To open the Argo CD UI through a LoadBalancer, change the server service type and wait for its address:
 
+```sh
+kubectl patch svc argocd-server -n argocd --type merge -p '{"spec":{"type":"LoadBalancer"}}'
+kubectl get svc argocd-server -n argocd --watch
+```
 
-# Note: You need to patch the service after installation. So that can access the url via internet
-🚀 Step 3: Change service to LoadBalancer
-kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "LoadBalancer"}}'
+Open the service's external address in a browser. The initial username is `admin`; retrieve the initial password with:
 
-⏳ Step 4: Wait for External IP
-kubectl get svc argocd-server -n argocd
+```sh
+kubectl get secret argocd-initial-admin-secret -n argocd \
+  -o jsonpath='{.data.password}' | base64 --decode; echo
+```
 
-# You’ll see something like:
-NAME             TYPE           EXTERNAL-IP
-argocd-server    LoadBalancer   <pending>
+## Deploy the applications
 
-# After a bit:
-EXTERNAL-IP: a1b2c3d4***************.elb.amazonaws.com # It takes some time to load into UI
+The Argo CD Applications target the `practice-nginx` and `practice-monitoring` namespaces. Create both before applying the manifests:
 
-⏳ Step 5: Open the Above URL
-# Username for ArgoCD App
-admin
-
-# Get password for ArgoCD App
-kubectl get secret argocd-initial-admin-secret -n argocd -o jsonpath="{.data.password}" | base64 -d
-
-⏳ Step 6:
-# Argo CD will handle Helm for Nginx, Grafana, Prometheus, and Node Exporter.
-
-# Create the destination namespaces used by the Argo CD Applications
+```sh
 kubectl create namespace practice-nginx
 kubectl create namespace practice-monitoring
+kubectl apply -f argo-apps/
+```
 
-# From the repository root, apply all Argo CD Application manifests
-kubectl apply -f argo-apps/      
+The Applications track the `main` branch of this repository and use automated sync, pruning, and self-healing. Check sync status and workloads with:
 
-# Prometheus runs as a StatefulSet with persistent storage. Node Exporter runs
-# as a DaemonSet on the cluster nodes, and Prometheus scrapes its metrics.
-# Prometheus and Grafana are in practice-monitoring; Node Exporter is internal
-# to the cluster and is exposed through a ClusterIP service.
-
-# Check application sync and workload status
+```sh
 kubectl get applications -n argocd
-kubectl get pods,svc,statefulsets,daemonsets -n practice-monitoring
+kubectl get pods,services,deployments -n practice-nginx
+kubectl get pods,services,statefulsets,daemonsets -n practice-monitoring
+```
 
-# Sample of the output, These EXTERNAL-IP will be used to login to argocd, grafana and nginx. (Your values will be different)
+## Access the services
 
-kubectl get svc -A
-NAMESPACE      NAME                                      TYPE           CLUSTER-IP       EXTERNAL-IP
-argocd         argocd-server                             LoadBalancer   172.20.233.130   a15e3a35b978f4cd4bcb080971df360e-523335367.ap-south-1.elb.amazonaws.com    80:31412/TCP,443:32045/TCP   10m                                                               443/TCP                      4h7m
-monitoring     pathnex-grafana-service                   LoadBalancer   172.20.95.153    aa32e4bf413644023a0e7630754be889-1022658738.ap-south-1.elb.amazonaws.com   80:31011/TCP                 6m56s
-pathnex        pathnex-nginx-service                     LoadBalancer   172.20.156.215   a85c1db8575934cf782e2e0ba1eef0aa-1472485196.ap-south-1.elb.amazonaws.com   80:31425/TCP                 14m
+Nginx and Grafana use NodePort services; Prometheus and Node Exporter use ClusterIP services. No external LoadBalancer is created for these chart services. For a temporary local connection, use port forwarding:
 
+```sh
+kubectl port-forward -n practice-nginx svc/pathnex-nginx-service 8080:80
+```
 
-#  Only If Needed, Run below command to force sync the ArgoCD after making a change.
-kunectl patch application pathnex-nginx -n argocd   --type merge   -p '{"operation":{"sync":{}}}'
+Then open `http://localhost:8080`. For Grafana:
 
-# After completion, delete the namespaces and their resources
+```sh
+kubectl port-forward -n practice-monitoring svc/pathnex-grafana-service 3000:80
+```
+
+Open `http://localhost:3000`. Configure Grafana credentials in `grafana/values.yaml` (`adminUser` and `adminPassword`) before relying on chart-provided credentials. Prometheus is available locally with:
+
+```sh
+kubectl port-forward -n practice-monitoring svc/pathnex-prometheus 9090:9090
+```
+
+Open `http://localhost:9090`. To inspect all service types and addresses, run `kubectl get svc -A`.
+
+## Sync after a change
+
+Argo CD automatically syncs changes from the tracked branch. To request a sync manually:
+
+```sh
+kubectl patch application pathnex-nginx -n argocd --type merge \
+  -p '{"operation":{"sync":{}}}'
+```
+
+Replace `pathnex-nginx` with `pathnex-grafana`, `pathnex-prometheus`, or `pathnex-node-exporter` as needed.
+
+## Cleanup
+
+Delete the Argo CD Applications, then remove the lab namespaces and Argo CD:
+
+```sh
+kubectl delete -f argo-apps/
 kubectl delete namespace practice-monitoring practice-nginx argocd
+```
 
-# Note: Don't forget to delete the EKS cluster and bastion host after the lab.
+Also remove the EKS cluster and bastion resources when they are no longer needed. Check your cloud account for leftover load balancers, disks, or other billable resources.
